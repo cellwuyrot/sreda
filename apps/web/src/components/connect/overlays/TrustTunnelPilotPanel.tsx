@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import BusinessSubscriptionActions from "@/components/subscriptions/BusinessSubscriptionActions";
 import { getVpnBridge } from "@/lib/vpnBridge";
+import { isAndroidShell } from "@/lib/shell";
+import { isDesktop } from "@/lib/desktop";
+import { downloadTrustTunnelProfile } from "@/lib/trustTunnelProfileDownload";
 import { getTrustTunnelEngine, type TrustTunnelEngine } from "@/lib/trustTunnelClient";
 import ConnectionModalFrame from "./ConnectionModalFrame";
 
@@ -128,6 +131,37 @@ export default function TrustTunnelPilotPanel({ onClose, selector }: { onClose: 
     } catch (error) {
       setLaunchError(error instanceof Error && error.message !== "profile" && error.message !== "response"
         ? error.message : "Не удалось подготовить подключение. Проверьте доступ и состояние сервиса.");
+    } finally { setBusy(false); }
+  };
+
+  // Export uses the same authenticated, same-origin issuance path as native connect.
+  // Shell download handlers do not support blob URLs; use a regular browser instead.
+  const downloadProfile = async () => {
+    if (busy || !access?.serviceEnabled || !access.available || !access.eligible) return;
+    if (isAndroidShell() || isDesktop()) {
+      setMessage("Откройте TrioZ в обычном браузере, войдите в аккаунт и скачайте профиль там. Встроенная оболочка не поддерживает сохранение этого файла.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/vpn/trusttunnel/config", {
+        method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rotate: false }),
+      });
+      if (!response.ok) throw new Error("issue");
+      const data: unknown = await response.json();
+      if (!data || typeof data !== "object" || !("applied" in data) || typeof data.applied !== "boolean") throw new Error("issue");
+      await refreshAccess();
+      if (!data.applied) {
+        setMessage("Профиль готовится на сервере. Дождитесь подтверждения и нажмите «Скачать профиль» ещё раз.");
+        return;
+      }
+      if (!("config" in data) || typeof data.config !== "string" || !data.config || data.config.length > 4096) throw new Error("issue");
+      downloadTrustTunnelProfile(data.config);
+      setMessage("Браузеру передана команда сохранения. Файл содержит пароль: храните его как секрет и не пересылайте посторонним.");
+    } catch {
+      setMessage("Не удалось скачать профиль. Проверьте доступ и состояние сервиса, затем повторите попытку.");
     } finally { setBusy(false); }
   };
 
@@ -318,8 +352,10 @@ export default function TrustTunnelPilotPanel({ onClose, selector }: { onClose: 
       <div className="mt-5 rounded-2xl border border-violet-200/80 bg-violet-50/60 p-4 dark:border-white/[0.08] dark:bg-white/[0.035]">
         <p className="text-xs font-medium text-neutral-800 dark:text-white/80">Управление подключением</p>
         <p className="mt-1 text-[11px] leading-relaxed text-neutral-500 dark:text-white/40">
-          Соединение включается прямо в приложении. Профиль скачивать или импортировать не нужно.
+          Можно подключиться прямо в приложении или скачать личный профиль TrustTunnel (.toml) для совместимого клиента. Скачивание доступно в обычном браузере, не во встроенной оболочке.
         </p>
+        <p className="mt-2 text-[11px] leading-relaxed text-neutral-500 dark:text-white/40">Файл содержит пароль. Не делитесь им, удалите ненужные копии; отзыв или пересоздание затрагивает все устройства с этим профилем после синхронизации.</p>
+        <button type="button" disabled={busy || !access?.serviceEnabled || !access.available || !access.eligible} onClick={() => void downloadProfile()} className="mt-3 min-h-11 w-full rounded-xl border border-violet-500 px-3 text-sm font-medium text-violet-700 disabled:opacity-50 dark:text-violet-300">Скачать профиль TrustTunnel (.toml)</button>
       </div>
     </ConnectionModalFrame>
   );

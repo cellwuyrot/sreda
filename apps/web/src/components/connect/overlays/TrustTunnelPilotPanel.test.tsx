@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+const exportControls = vi.hoisted(() => ({ shell: false, desktop: false, download: vi.fn() }));
+vi.mock("@/lib/shell", () => ({ isAndroidShell: () => exportControls.shell }));
+vi.mock("@/lib/desktop", () => ({ isDesktop: () => exportControls.desktop }));
+vi.mock("@/lib/trustTunnelProfileDownload", () => ({ downloadTrustTunnelProfile: exportControls.download }));
 const controls = vi.hoisted(() => ({ bridge: true, status: vi.fn(), up: vi.fn(), down: vi.fn(), other: vi.fn(), advancedSettings: undefined as undefined | ReturnType<typeof vi.fn> }));
 vi.mock('@/lib/trustTunnelClient', () => ({ getTrustTunnelEngine: () => controls.bridge ? controls : null }));
 vi.mock('@/lib/vpnBridge', () => ({ getVpnBridge: () => ({ status: controls.other, down: vi.fn().mockResolvedValue({ state: 'off' }) }) }));
 import TrustTunnelPilotPanel from './TrustTunnelPilotPanel';
 
 beforeEach(() => {
-  controls.bridge = true; controls.advancedSettings = undefined; vi.clearAllMocks();
+  controls.bridge = true; controls.advancedSettings = undefined; exportControls.shell = false; exportControls.desktop = false; vi.clearAllMocks();
   controls.status.mockResolvedValue({ state: 'off', error: null, confirmed: false });
   controls.up.mockResolvedValue({ state: 'on', error: null, confirmed: false });
   controls.down.mockResolvedValue({ state: 'off', error: null, confirmed: false });
@@ -204,5 +208,77 @@ describe('TrustTunnel advanced settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Расширенные настройки' }));
     expect(screen.getByText(/В текущем клиенте Windows он пока не поддерживается/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Выбрать приложения на Android/ })).toBeNull();
+  });
+});
+
+describe('TrustTunnel profile export', () => {
+  it('exports the applied profile without rotating or connecting the VPN', async () => {
+    controls.bridge = false;
+    const fetch = responses(ready);
+    const view = render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    await waitFor(() => expect(exportControls.download).toHaveBeenCalledWith('FAKE-PRIVATE-PROFILE'));
+    expect(fetch).toHaveBeenCalledWith('/api/vpn/trusttunnel/config', expect.objectContaining({ method: 'POST', body: '{"rotate":false}' }));
+    expect(controls.up).not.toHaveBeenCalled();
+    expect(view.container.textContent).not.toContain('FAKE-PRIVATE-PROFILE');
+  });
+  it('waits for endpoint acknowledgement before saving', async () => {
+    controls.bridge = false;
+    responses({ ...ready, enabled: false, applied: false }, false);
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Профиль готовится на сервере/)).toBeTruthy();
+    expect(exportControls.download).not.toHaveBeenCalled();
+  });
+  it('does not request credentials in an unsupported shell', async () => {
+    exportControls.shell = true;
+    const fetch = responses(ready);
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Откройте TrioZ в обычном браузере/)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/config'))).toBe(false);
+    expect(exportControls.download).not.toHaveBeenCalled();
+  });
+  it('uses the browser instruction in the desktop shell too', async () => {
+    exportControls.desktop = true;
+    const fetch = responses(ready);
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Откройте TrioZ в обычном браузере/)).toBeTruthy();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/config'))).toBe(false);
+  });
+  it('rejects an applied response without a profile', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => String(url).endsWith('/config')
+      ? { ok: true, json: async () => ({ applied: true }) } : { ok: true, json: async () => ready }));
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Не удалось скачать профиль/)).toBeTruthy();
+    expect(exportControls.download).not.toHaveBeenCalled();
+  });
+  it('does not offer issuance without entitlement', async () => {
+    responses({ ...ready, eligible: false });
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    await screen.findByText('Нет активного доступа');
+    expect((screen.getByRole('button', { name: /Скачать профиль TrustTunnel/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it('reports failure without saving a profile', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => String(url).endsWith('/config')
+      ? { ok: false } : { ok: true, json: async () => ready }));
+    render(<TrustTunnelPilotPanel onClose={vi.fn()} />);
+    const button = await screen.findByRole('button', { name: /Скачать профиль TrustTunnel/ });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(button);
+    expect(await screen.findByText(/Не удалось скачать профиль/)).toBeTruthy();
+    expect(exportControls.download).not.toHaveBeenCalled();
   });
 });
