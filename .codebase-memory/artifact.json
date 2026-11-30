@@ -1,12 +1,12 @@
 {
     "schema_version": 2,
-    "commit": "e313fb96ba558e4b4dde515eb144afb009650c06",
-    "indexed_at": "2026-11-22T12:44:00Z",
+    "commit": "29866fa010d8b61334985508e0a59fe6374cda2c",
+    "indexed_at": "2026-11-30T03:04:31Z",
     "project": "trioz",
-    "nodes": 18040,
-    "edges": 58946,
+    "nodes": 18053,
+    "edges": 58994,
     "original_size": 36962304,
-    "compressed_size": 8235047,
+    "compressed_size": 8234897,
     "compression_level": 9,
     "reconcile_basis": "git-clean-head"
 }
