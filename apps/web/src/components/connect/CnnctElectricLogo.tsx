@@ -650,7 +650,10 @@ void main() {
   alpha += tint * (1.0 - alpha);
   float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   alpha = clamp(alpha + grain, 0.0, 1.0);
-  fragColor = vec4(clamp(color + grain, 0.0, alpha), alpha);
+  // Fade premultiplied RGB and alpha together, outside the central 70% logo.
+  vec2 margin = min(vUv, 1.0 - vUv);
+  vec2 fadeOut = smoothstep(vec2(0.01), vec2(0.14), margin);
+  fragColor = vec4(clamp(color + grain, 0.0, alpha), alpha) * fadeOut.x * fadeOut.y;
 }
 `;
 
