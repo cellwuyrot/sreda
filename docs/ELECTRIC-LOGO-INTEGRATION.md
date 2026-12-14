@@ -5,7 +5,7 @@
 Компонент адаптирован из React Bits Electric Logo (вариант TS-CSS):
 https://reactbits.dev/animations/electric-logo и
 https://raw.githubusercontent.com/DavidHDev/react-bits/main/public/r/ElectricLogo-TS-CSS.json
-(снимок registry SHA-256 `f638a211d7d741cac6a679969ed5799b4727cf96a5b5bab26fb3828b4b9ae610`). Исходные vertex- и fragment-шейдеры сохранены без изменений. OGL добавлен как зависимость.
+(снимок registry SHA-256 `f638a211d7d741cac6a679969ed5799b4727cf96a5b5bab26fb3828b4b9ae610`). Во фрагментном шейдере цвет и непрозрачность свечения плавно уменьшаются до нуля у краёв холста. OGL добавлен как зависимость.
 
 React Bits указывает MIT + Commons Clause: использование внутри приложений допускается, но продажа, сублицензирование или распространение самих компонентов запрещены. Перед публикацией исходников или распространением проверьте применимость условий с правообладателем/юристом: https://www.reactbits.dev/get-started/introduction. Этот документ не является юридическим заключением.
 
@@ -15,7 +15,7 @@ React Bits указывает MIT + Commons Clause: использование �
 
 - `apps/web/src/components/connect/CnnctElectricLogo.tsx`, `CnnctElectricLogo.css`, `electricLogoConfig.ts` — оригинальные шейдеры, управляемый WebGL2-контекст и параметры из задания. `ConnectWelcome.tsx` показывает логотип в обеих тёмных темах.
 - `useElectronWindowActivity.ts` и IPC в `apps/desktop/src/main/{mainWindow,ipc}.ts`, `src/preload/index.ts`, `src/shared/constants.ts`, `apps/web/src/lib/desktop.ts` — проверка активности окна через ограниченный API без выдачи ipcRenderer. `contextIsolation` и `nodeIntegration` не менялись.
-- Квадратный canvas ограничен CSS-размерами `min(420px, 75vw, 60vh)`. DPR ограничен 2 и бюджетом 4 000 000 пикселей: `min(devicePixelRatio, 2, sqrt(4000000 / (width * height)))`.
+- Квадратный canvas центрируется над кнопками. Его сторона ограничена шириной и высотой свободной области и не превышает 420 px. DPR ограничен 2 и бюджетом 4 000 000 пикселей по формуле `min(devicePixelRatio, 2, sqrt(4000000 / (width * height)))`.
 - Один таймер планирует следующий кадр, один RAF выполняет рисование; интервал не короче 1/60 секунды. При потере фокуса, сворачивании, скрытии, выходе из видимой области или включённом reduced-motion кадры прекращаются, таймер/RAF отменяются. Возобновление не пересоздаёт обычный контекст и не прибавляет время паузы.
 - ResizeObserver и IntersectionObserver контролируют размер и видимость. При потере контекста — статичное изображение, при восстановлении создаются ресурсы заново; при ошибке картинки — текстовый fallback. При размонтировании отсоединяются слушатели и наблюдатели, отменяются задачи и освобождаются ресурсы WebGL.
 - Разметка внутренних промежуточных данных изображения создаётся один раз при загрузке; она не является дополнительным видимым анимированным canvas.
